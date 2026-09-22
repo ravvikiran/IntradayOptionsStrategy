@@ -121,7 +121,31 @@ router.post('/', withLock((req, res) => {
     return res.status(400).json({ error: 'symbol is required' });
   }
 
+  const direction = sanitize(req.body.direction || '', 10);
+
   const entries = getJournal();
+
+  // Prevent duplicate open positions: the same symbol in the same direction
+  // can't be open twice at once (an opposite-direction hedge/reversal is
+  // still allowed). Return 409 with the existing trade so the UI can link to it.
+  const existingOpen = entries.find(
+    e => e.status === 'open' && e.symbol === symbol && e.direction === direction
+  );
+  if (existingOpen) {
+    return res.status(409).json({
+      error: 'duplicate_open_trade',
+      message: `An open ${symbol}${direction ? ` ${direction}` : ''} trade already exists.`,
+      existingTrade: {
+        id: existingOpen.id,
+        symbol: existingOpen.symbol,
+        direction: existingOpen.direction,
+        strikeType: existingOpen.strikeType,
+        strikePrice: existingOpen.strikePrice,
+        entryDate: existingOpen.entryDate,
+      },
+    });
+  }
+
   const trade = {
     id: Date.now().toString(),
     symbol,
@@ -139,7 +163,7 @@ router.post('/', withLock((req, res) => {
     confidence: sanitize(req.body.confidence || '', 10),
     signals: Array.isArray(req.body.signals) ? req.body.signals.map(s => sanitize(String(s), 100)).slice(0, 20) : [],
     status: 'open',
-    direction: sanitize(req.body.direction || '', 10),
+    direction,
     strikePrice: req.body.strikePrice ? parseFloat(req.body.strikePrice) : null,
     strikeType: sanitize(req.body.strikeType || '', 5),
     spotAtEntry: parseFloat(req.body.spotAtEntry) || 0,

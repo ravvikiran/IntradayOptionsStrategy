@@ -1936,6 +1936,7 @@ body {
 /* === Text/color helper utilities (token-backed) ===
    Small, composable classes so components lean on the type scale
    and semantic colors instead of inline literals. */
+.text-primary { color: var(--text-primary); }
 .text-muted { color: var(--text-muted); }
 .text-secondary { color: var(--text-secondary); }
 .text-success { color: var(--color-success); }

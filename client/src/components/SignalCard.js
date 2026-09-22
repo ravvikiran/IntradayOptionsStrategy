@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronDown, ChevronUp, Save, Target, Shield, TrendingUp, TrendingDown } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { ChevronDown, ChevronUp, Save, Target, Shield, TrendingUp, TrendingDown, AlertTriangle } from 'lucide-react';
 import axios from 'axios';
 import { useToast } from '../context/ToastContext';
 
@@ -60,8 +61,10 @@ function SignalCard({ signal }) {
   const [saving, setSaving] = useState(false);
   const [expandedRules, setExpandedRules] = useState(true);
   const [flash, setFlash] = useState(false);
+  const [duplicate, setDuplicate] = useState(null);
   const prevTimestamp = useRef(signal.timestamp);
   const toast = useToast();
+  const navigate = useNavigate();
 
   // Briefly flash the card when a refreshed signal arrives (new timestamp),
   // so the user gets a clear confirmation that the data updated.
@@ -121,7 +124,12 @@ function SignalCard({ signal }) {
       toast.success('Signal saved to journal');
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
-      toast.error('Failed to save signal');
+      // 409 = an open trade for this symbol+direction already exists.
+      if (err.response?.status === 409 && err.response.data?.existingTrade) {
+        setDuplicate(err.response.data.existingTrade);
+      } else {
+        toast.error('Failed to save signal');
+      }
     } finally {
       setSaving(false);
     }
@@ -284,6 +292,54 @@ function SignalCard({ signal }) {
           )}
         </AnimatePresence>
       </motion.div>
+
+      {/* Duplicate open-trade warning */}
+      <AnimatePresence>
+        {duplicate && (
+          <motion.div
+            className="modal-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setDuplicate(null)}
+          >
+            <motion.div
+              className="modal-content"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="duplicate-modal-title"
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={e => e.stopPropagation()}
+            >
+              <h3 id="duplicate-modal-title" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
+                <AlertTriangle size={18} className="text-warning" />
+                Trade already taken
+              </h3>
+              <p className="text-secondary" style={{ fontSize: 'var(--font-base)', marginBottom: 'var(--space-md)' }}>
+                You already have an open{' '}
+                <strong className="text-primary">
+                  {duplicate.symbol}
+                  {duplicate.strikeType ? ` ${duplicate.strikeType}` : ''}
+                  {duplicate.strikePrice ? ` ${duplicate.strikePrice}` : ''}
+                </strong>{' '}
+                position
+                {duplicate.entryDate ? `, opened ${new Date(duplicate.entryDate).toLocaleString('en-IN')}` : ''}.
+                Close it before taking the same trade again.
+              </p>
+              <div className="modal-btn-column">
+                <button className="btn btn-primary" onClick={() => navigate('/journal')}>
+                  Go to trade in Journal
+                </button>
+                <button className="btn btn-secondary" onClick={() => setDuplicate(null)}>
+                  Cancel
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
