@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { RefreshCw, Trash2, X, Check, MessageSquare } from 'lucide-react';
 import axios from 'axios';
 import { useToast } from '../context/ToastContext';
 import { format } from 'date-fns';
+import { StatGridSkeleton, TradeCardSkeleton } from '../components/Skeletons';
 
 function Journal() {
   const [entries, setEntries] = useState([]);
@@ -15,6 +16,8 @@ function Journal() {
   const [closingId, setClosingId] = useState(null);
   const [closePrice, setClosePrice] = useState('');
   const [feedbackModal, setFeedbackModal] = useState(null);
+  const [deletingIds, setDeletingIds] = useState([]);
+  const modalRef = useRef(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -33,6 +36,40 @@ function Journal() {
   }, [toast]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Feedback modal: focus management, Escape to close, and a simple focus trap
+  // so keyboard/screen-reader users can operate it and can't tab out of it.
+  useEffect(() => {
+    if (!feedbackModal) return;
+
+    const node = modalRef.current;
+    const focusables = node
+      ? node.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])')
+      : [];
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    // Move focus into the dialog.
+    if (first) first.focus();
+
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        setFeedbackModal(null);
+        return;
+      }
+      if (e.key === 'Tab' && focusables.length > 0) {
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [feedbackModal]);
 
   const handleCheckPrices = async () => {
     setCheckingPrices(true);
@@ -72,12 +109,27 @@ function Journal() {
   };
 
   const handleDelete = async (id) => {
+    if (!window.confirm('Delete this trade? This cannot be undone.')) return;
+
+    // Optimistic: remove the row immediately, remember it for rollback.
+    const prevEntries = entries;
+    const prevStats = stats;
+    const removed = entries.find(e => e.id === id);
+    setDeletingIds(ids => [...ids, id]);
+    setEntries(list => list.filter(e => e.id !== id));
+
     try {
       await axios.delete(`/api/journal/${id}`);
-      await fetchData();
       toast.info('Trade deleted');
+      // Refresh stats in the background so the header counters stay accurate.
+      axios.get('/api/journal/stats').then(res => setStats(res.data)).catch(() => {});
     } catch (err) {
-      toast.error('Failed to delete');
+      // Roll back to the pre-delete state.
+      setEntries(prevEntries);
+      setStats(prevStats);
+      toast.error(removed ? `Failed to delete ${removed.symbol} trade` : 'Failed to delete');
+    } finally {
+      setDeletingIds(ids => ids.filter(x => x !== id));
     }
   };
 
@@ -112,9 +164,16 @@ function Journal() {
 
   if (loading) {
     return (
-      <div className="page-loader">
-        <div className="loader-ring"><div className="loader-ring-inner"></div></div>
-        <p>Loading journal...</p>
+      <div className="journal-page">
+        <div>
+          <h1>Trade Journal</h1>
+          <p>Track trades, monitor live prices, auto-close at SL/target, and review your performance.</p>
+        </div>
+        <StatGridSkeleton count={6} />
+        <div className="journal-entries" style={{ marginTop: 'var(--space-lg)' }}>
+          <TradeCardSkeleton />
+          <TradeCardSkeleton />
+        </div>
       </div>
     );
   }
@@ -138,15 +197,15 @@ function Journal() {
           <span className="stat-label">Total</span>
         </div>
         <div className="stat-card">
-          <span className="stat-value" style={{ color: 'var(--color-accent)' }}>{stats.open || 0}</span>
+          <span className="stat-value text-accent">{stats.open || 0}</span>
           <span className="stat-label">Open</span>
         </div>
         <div className="stat-card">
-          <span className="stat-value" style={{ color: 'var(--color-success)' }}>{stats.wins || 0}</span>
+          <span className="stat-value text-success">{stats.wins || 0}</span>
           <span className="stat-label">Wins</span>
         </div>
         <div className="stat-card">
-          <span className="stat-value" style={{ color: 'var(--color-danger)' }}>{stats.losses || 0}</span>
+          <span className="stat-value text-danger">{stats.losses || 0}</span>
           <span className="stat-label">Losses</span>
         </div>
         <div className="stat-card">
@@ -154,14 +213,14 @@ function Journal() {
           <span className="stat-label">Win Rate</span>
         </div>
         <div className="stat-card">
-          <span className="stat-value" style={{ color: parseFloat(stats.totalPnl) >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+          <span className={`stat-value ${parseFloat(stats.totalPnl) >= 0 ? 'text-success' : 'text-danger'}`}>
             {parseFloat(stats.totalPnl) >= 0 ? '+' : ''}{stats.totalPnl || '0'}
           </span>
           <span className="stat-label">Total P&L</span>
         </div>
         {stats.signalAccuracy && (
           <div className="stat-card">
-            <span className="stat-value" style={{ color: 'var(--color-accent)' }}>{stats.signalAccuracy}%</span>
+            <span className="stat-value text-accent">{stats.signalAccuracy}%</span>
             <span className="stat-label">Signal Accuracy</span>
           </div>
         )}
@@ -236,6 +295,26 @@ function Journal() {
               const isOpen = trade.status === 'open';
               const hasUnrealized = trade.unrealizedSpotMove !== undefined;
 
+              // Surface the single most important number in the header:
+              // realized P&L for closed trades, unrealized move for open ones.
+              let outcome = null;
+              if (!isOpen && trade.pnl !== null && trade.pnl !== undefined) {
+                outcome = {
+                  positive: trade.pnl >= 0,
+                  text: `${trade.pnl >= 0 ? '+' : ''}${trade.pnl} pts${trade.pnlPercent != null ? ` (${trade.pnlPercent}%)` : ''}`,
+                };
+              } else if (isOpen && hasUnrealized) {
+                // For open trades a favorable spot move depends on direction.
+                const favorable = trade.direction === 'BULLISH'
+                  ? trade.unrealizedSpotMove >= 0
+                  : trade.unrealizedSpotMove <= 0;
+                outcome = {
+                  positive: favorable,
+                  text: `${trade.unrealizedSpotMove >= 0 ? '+' : ''}${trade.unrealizedSpotMove} pts`,
+                  live: true,
+                };
+              }
+
               return (
                 <motion.div
                   className={`journal-entry ${statusInfo.cls}`}
@@ -254,6 +333,12 @@ function Journal() {
                         </span>
                       )}
                       <span className={`journal-status ${statusInfo.cls}`}>{statusInfo.label}</span>
+                      {outcome && (
+                        <span className={`outcome-chip ${outcome.positive ? 'positive' : 'negative'}`}>
+                          {outcome.live && <span className="outcome-chip-dot" aria-hidden="true" />}
+                          {outcome.text}
+                        </span>
+                      )}
                       {trade.feedback && (
                         <span className={`journal-feedback-tag ${trade.feedback}`}>
                           {trade.feedback === 'good_signal' ? '✓ Good' : trade.feedback === 'bad_signal' ? '✗ Bad' : trade.feedback === 'early_exit' ? '⏰ Early' : '⏳ Late'}
@@ -262,14 +347,25 @@ function Journal() {
                     </div>
                     <div className="journal-actions">
                       {isOpen && closingId !== trade.id && (
-                        <button className="btn btn-secondary" style={{ fontSize: '0.75rem', padding: '0.35rem 0.6rem' }} onClick={() => setClosingId(trade.id)}>Close</button>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setClosingId(trade.id)}>Close</button>
                       )}
                       {!trade.feedback && (
-                        <button className="btn btn-ghost btn-icon" onClick={() => setFeedbackModal(trade.id)} title="Give feedback">
+                        <button
+                          className="btn btn-ghost btn-icon"
+                          onClick={() => setFeedbackModal(trade.id)}
+                          title="Give feedback"
+                          aria-label={`Give feedback on ${trade.symbol} trade`}
+                        >
                           <MessageSquare size={14} />
                         </button>
                       )}
-                      <button className="btn btn-ghost btn-icon" onClick={() => handleDelete(trade.id)} title="Delete trade">
+                      <button
+                        className="btn btn-ghost btn-icon"
+                        onClick={() => handleDelete(trade.id)}
+                        disabled={deletingIds.includes(trade.id)}
+                        title="Delete trade"
+                        aria-label={`Delete ${trade.symbol} trade`}
+                      >
                         <Trash2 size={14} />
                       </button>
                     </div>
@@ -362,10 +458,10 @@ function Journal() {
                         onChange={e => setClosePrice(e.target.value)}
                         autoFocus
                       />
-                      <button className="btn btn-success" style={{ padding: '0.4rem 0.7rem' }} onClick={() => handleCloseTrade(trade.id)}>
+                      <button className="btn btn-success btn-sm" onClick={() => handleCloseTrade(trade.id)}>
                         <Check size={14} /> Confirm
                       </button>
-                      <button className="btn btn-ghost" onClick={() => { setClosingId(null); setClosePrice(''); }}>
+                      <button className="btn btn-ghost btn-icon" onClick={() => { setClosingId(null); setClosePrice(''); }} aria-label="Cancel closing trade">
                         <X size={14} />
                       </button>
                     </motion.div>
@@ -389,27 +485,31 @@ function Journal() {
           >
             <motion.div
               className="modal-content"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="feedback-modal-title"
+              ref={modalRef}
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.9, opacity: 0 }}
               onClick={e => e.stopPropagation()}
             >
-              <h3>Rate this Signal</h3>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 'var(--space-md)' }}>
+              <h3 id="feedback-modal-title">Rate this Signal</h3>
+              <p className="text-secondary" style={{ fontSize: 'var(--font-base)', marginBottom: 'var(--space-md)' }}>
                 How did this signal perform? Your feedback improves accuracy tracking.
               </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <button className="btn btn-success" onClick={() => handleFeedback(feedbackModal, 'good_signal')} style={{ justifyContent: 'center' }}>
+              <div className="modal-btn-column">
+                <button className="btn btn-success" onClick={() => handleFeedback(feedbackModal, 'good_signal')}>
                   <Check size={14} /> Good Signal
                 </button>
-                <button className="btn btn-danger" onClick={() => handleFeedback(feedbackModal, 'bad_signal')} style={{ justifyContent: 'center' }}>
+                <button className="btn btn-danger" onClick={() => handleFeedback(feedbackModal, 'bad_signal')}>
                   <X size={14} /> Bad Signal
                 </button>
-                <button className="btn btn-secondary" onClick={() => handleFeedback(feedbackModal, 'early_exit')} style={{ justifyContent: 'center' }}>
-                  ⏰ Early Exit
+                <button className="btn btn-secondary" onClick={() => handleFeedback(feedbackModal, 'early_exit')}>
+                  <span aria-hidden="true">⏰</span> Early Exit
                 </button>
-                <button className="btn btn-secondary" onClick={() => handleFeedback(feedbackModal, 'late_entry')} style={{ justifyContent: 'center' }}>
-                  ⏳ Late Entry
+                <button className="btn btn-secondary" onClick={() => handleFeedback(feedbackModal, 'late_entry')}>
+                  <span aria-hidden="true">⏳</span> Late Entry
                 </button>
               </div>
               <div className="modal-actions">

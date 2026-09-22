@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import axios from 'axios';
-import { differenceInDays, parseISO, isSameDay, subDays } from 'date-fns';
+import { ErrorState } from '../components/StateViews';
+import { useToast } from '../context/ToastContext';
 
 const ACHIEVEMENTS = [
   {
@@ -139,13 +140,22 @@ const ACHIEVEMENTS = [
 function Achievements() {
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const toast = useToast();
 
-  useEffect(() => {
+  const fetchEntries = useCallback(() => {
+    setLoading(true);
+    setError(false);
     axios.get('/api/journal')
       .then(res => setEntries(res.data))
-      .catch(() => {})
+      .catch(() => {
+        setError(true);
+        toast.error('Failed to load achievements');
+      })
       .finally(() => setLoading(false));
-  }, []);
+  }, [toast]);
+
+  useEffect(() => { fetchEntries(); }, [fetchEntries]);
 
   // Calculate trading streak (consecutive days with trades)
   const tradingStreak = useMemo(() => {
@@ -179,7 +189,7 @@ function Achievements() {
   if (loading) {
     return (
       <div className="page-loader">
-        <div className="loader-ring"><div className="loader-ring-inner"></div></div>
+        <div className="loader-ring"></div>
         <p>Loading achievements...</p>
       </div>
     );
@@ -191,6 +201,16 @@ function Achievements() {
         <h1>Achievements</h1>
         <p>Track your progress and unlock achievements as you improve your trading discipline.</p>
       </motion.div>
+
+      {error && (
+        <ErrorState
+          title="Couldn't load achievements"
+          message="Your trade history failed to load, so progress can't be shown. Try again."
+          onRetry={fetchEntries}
+        />
+      )}
+
+      {!error && <>
 
       {/* Streak Banner */}
       <motion.div
@@ -205,7 +225,7 @@ function Achievements() {
            tradingStreak === 1 ? 'Day trading streak' :
            `Day trading streak`}
         </div>
-        <div style={{ marginTop: '0.5rem', fontSize: '0.8rem', color: 'var(--text-muted)', position: 'relative', zIndex: 1 }}>
+        <div className="text-muted" style={{ marginTop: 'var(--space-sm)', fontSize: 'var(--font-sm)', position: 'relative', zIndex: 1 }}>
           {unlockedCount}/{ACHIEVEMENTS.length} achievements unlocked
         </div>
       </motion.div>
@@ -234,12 +254,12 @@ function Achievements() {
                 </div>
               )}
               {!unlocked && (
-                <div style={{ marginTop: '0.5rem', fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                <div className="text-muted" style={{ marginTop: 'var(--space-sm)', fontSize: 'var(--font-2xs)' }}>
                   {progress}/{achievement.target}
                 </div>
               )}
               {unlocked && (
-                <div style={{ marginTop: '0.5rem', fontSize: '0.75rem', color: 'var(--color-success)', fontWeight: 600 }}>
+                <div className="text-success fw-semibold" style={{ marginTop: 'var(--space-sm)', fontSize: 'var(--font-xs)' }}>
                   ✓ Unlocked
                 </div>
               )}
@@ -247,6 +267,7 @@ function Achievements() {
           );
         })}
       </div>
+      </>}
     </div>
   );
 }

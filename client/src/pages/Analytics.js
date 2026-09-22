@@ -1,30 +1,49 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { TrendingUp, TrendingDown, Target, Calendar } from 'lucide-react';
+import { TrendingUp, TrendingDown } from 'lucide-react';
 import axios from 'axios';
-import { format, parseISO, startOfWeek, eachWeekOfInterval } from 'date-fns';
+import { format } from 'date-fns';
+import { StatGridSkeleton, ChartCardSkeleton } from '../components/Skeletons';
+import { ErrorState } from '../components/StateViews';
+import { useToast } from '../context/ToastContext';
 
 function Analytics() {
   const [entries, setEntries] = useState([]);
   const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const toast = useToast();
 
-  useEffect(() => {
+  const fetchData = useCallback(() => {
+    setLoading(true);
+    setError(false);
     Promise.all([
       axios.get('/api/journal'),
       axios.get('/api/journal/stats'),
     ]).then(([entriesRes, statsRes]) => {
       setEntries(entriesRes.data);
       setStats(statsRes.data);
-    }).catch(() => {}).finally(() => setLoading(false));
-  }, []);
+    }).catch(() => {
+      setError(true);
+      toast.error('Failed to load analytics');
+    }).finally(() => setLoading(false));
+  }, [toast]);
+
+  useEffect(() => { fetchData(); }, [fetchData]);
 
   if (loading) {
     return (
-      <div className="page-loader">
-        <div className="loader-ring"><div className="loader-ring-inner"></div></div>
-        <p>Loading analytics...</p>
+      <div className="analytics-page">
+        <div>
+          <h1>Performance Analytics</h1>
+          <p>Deep insights into your trading performance and patterns</p>
+        </div>
+        <StatGridSkeleton count={6} />
+        <div className="analytics-grid">
+          <ChartCardSkeleton className="analytics-card" />
+          <ChartCardSkeleton className="analytics-card" />
+        </div>
       </div>
     );
   }
@@ -91,7 +110,13 @@ function Analytics() {
         <p>Deep insights into your trading performance and patterns</p>
       </motion.div>
 
-      {closed.length === 0 ? (
+      {error ? (
+        <ErrorState
+          title="Couldn't load analytics"
+          message="Your trade data failed to load. Check your connection and try again."
+          onRetry={fetchData}
+        />
+      ) : closed.length === 0 ? (
         <div className="empty-state">
           <div className="empty-state-icon">📊</div>
           <h3>No data yet</h3>
@@ -107,31 +132,31 @@ function Analytics() {
             transition={{ delay: 0.1 }}
           >
             <div className="stat-card">
-              <span className="stat-value" style={{ fontSize: '1.2rem' }}>{stats.winRate}%</span>
+              <span className="stat-value stat-value--compact">{stats.winRate}%</span>
               <span className="stat-label">Win Rate</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value" style={{ fontSize: '1.2rem', color: parseFloat(stats.totalPnl) >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+              <span className={`stat-value stat-value--compact ${parseFloat(stats.totalPnl) >= 0 ? 'text-success' : 'text-danger'}`}>
                 {parseFloat(stats.totalPnl) >= 0 ? '+' : ''}{stats.totalPnl}
               </span>
               <span className="stat-label">Total P&L (pts)</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value" style={{ fontSize: '1.2rem' }}>{closed.length}</span>
+              <span className="stat-value stat-value--compact">{closed.length}</span>
               <span className="stat-label">Closed Trades</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value" style={{ fontSize: '1.2rem' }}>{avgHoldingHrs}h</span>
+              <span className="stat-value stat-value--compact">{avgHoldingHrs}h</span>
               <span className="stat-label">Avg Hold Time</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value" style={{ fontSize: '1.2rem', color: 'var(--color-success)' }}>
+              <span className="stat-value stat-value--compact text-success">
                 <TrendingUp size={14} style={{ display: 'inline' }} /> {bullWinRate}%
               </span>
               <span className="stat-label">Bullish Win Rate</span>
             </div>
             <div className="stat-card">
-              <span className="stat-value" style={{ fontSize: '1.2rem', color: 'var(--color-danger)' }}>
+              <span className="stat-value stat-value--compact text-danger">
                 <TrendingDown size={14} style={{ display: 'inline' }} /> {bearWinRate}%
               </span>
               <span className="stat-label">Bearish Win Rate</span>
@@ -173,16 +198,16 @@ function Analytics() {
                       dataKey="value"
                     >
                       {winLossData.map((entry, idx) => (
-                        <Cell key={idx} fill={idx === 0 ? '#10b981' : '#ef4444'} />
+                        <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
                       ))}
                     </Pie>
                     <Tooltip />
                   </PieChart>
                 </ResponsiveContainer>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '2rem', marginTop: '0.5rem' }}>
-                <span style={{ color: 'var(--color-success)', fontWeight: 600, fontSize: '0.85rem' }}>● Wins: {stats.wins}</span>
-                <span style={{ color: 'var(--color-danger)', fontWeight: 600, fontSize: '0.85rem' }}>● Losses: {stats.losses}</span>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 'var(--space-xl)', marginTop: 'var(--space-sm)' }}>
+                <span className="text-success fw-semibold" style={{ fontSize: 'var(--font-sm)' }}>● Wins: {stats.wins}</span>
+                <span className="text-danger fw-semibold" style={{ fontSize: 'var(--font-sm)' }}>● Losses: {stats.losses}</span>
               </div>
             </motion.div>
 

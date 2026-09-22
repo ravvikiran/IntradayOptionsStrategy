@@ -1,26 +1,35 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { BookOpen, ArrowRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import axios from 'axios';
+import { ErrorState, EmptyState } from '../components/StateViews';
 
 function Learning() {
   const [modules, setModules] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
+  const fetchModules = useCallback(() => {
+    setLoading(true);
+    setError(false);
     axios.get('/api/learning/modules')
       .then(res => {
         setModules(res.data.sort((a, b) => a.order - b.order));
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
   }, []);
+
+  useEffect(() => { fetchModules(); }, [fetchModules]);
 
   if (loading) {
     return (
       <div className="page-loader">
-        <div className="loader-ring"><div className="loader-ring-inner"></div></div>
+        <div className="loader-ring"></div>
         <p>Loading modules...</p>
       </div>
     );
@@ -35,6 +44,19 @@ function Learning() {
         </p>
       </motion.div>
 
+      {error ? (
+        <ErrorState
+          title="Couldn't load modules"
+          message="The learning content failed to load. Check your connection and try again."
+          onRetry={fetchModules}
+        />
+      ) : modules.length === 0 ? (
+        <EmptyState
+          icon="📚"
+          title="No modules available yet"
+          message="Learning content will appear here once the server has it ready."
+        />
+      ) : (
       <div className="module-grid">
         {modules.map((mod, idx) => (
           <motion.div
@@ -56,6 +78,7 @@ function Learning() {
           </motion.div>
         ))}
       </div>
+      )}
     </div>
   );
 }

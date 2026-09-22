@@ -1,29 +1,48 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import axios from 'axios';
+import { ErrorState } from '../components/StateViews';
 
 function Rules() {
   const [rules, setRules] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
 
-  useEffect(() => {
+  const fetchRules = useCallback(() => {
+    setLoading(true);
+    setError(false);
     axios.get('/api/learning/rules')
       .then(res => {
         setRules(res.data);
         setLoading(false);
       })
-      .catch(() => setLoading(false));
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
   }, []);
+
+  useEffect(() => { fetchRules(); }, [fetchRules]);
 
   if (loading) {
     return (
       <div className="page-loader">
-        <div className="loader-ring"><div className="loader-ring-inner"></div></div>
+        <div className="loader-ring"></div>
         <p>Loading rules...</p>
       </div>
     );
   }
-  if (!rules) return <div className="error-msg">Rules not found</div>;
+  if (error || !rules) {
+    return (
+      <div className="rules-page">
+        <ErrorState
+          title="Couldn't load trading rules"
+          message="The rules checklist failed to load. Check your connection and try again."
+          onRetry={fetchRules}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="rules-page">

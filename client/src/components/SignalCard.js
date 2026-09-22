@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronDown, ChevronUp, Save, Target, Shield, TrendingUp, TrendingDown } from 'lucide-react';
 import axios from 'axios';
@@ -59,7 +59,21 @@ function SignalCard({ signal }) {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [expandedRules, setExpandedRules] = useState(true);
+  const [flash, setFlash] = useState(false);
+  const prevTimestamp = useRef(signal.timestamp);
   const toast = useToast();
+
+  // Briefly flash the card when a refreshed signal arrives (new timestamp),
+  // so the user gets a clear confirmation that the data updated.
+  useEffect(() => {
+    if (prevTimestamp.current && prevTimestamp.current !== signal.timestamp) {
+      setFlash(true);
+      const t = setTimeout(() => setFlash(false), 500);
+      prevTimestamp.current = signal.timestamp;
+      return () => clearTimeout(t);
+    }
+    prevTimestamp.current = signal.timestamp;
+  }, [signal.timestamp]);
 
   const isNoSignal = signal.direction === 'NEUTRAL';
   const dirClass = signal.direction === 'BULLISH' ? 'bullish' : signal.direction === 'BEARISH' ? 'bearish' : 'neutral';
@@ -117,11 +131,11 @@ function SignalCard({ signal }) {
     <div>
       {/* Main Signal Card */}
       <motion.div
-        className={`signal-card ${dirClass}`}
+        className={`signal-card ${dirClass} ${flash ? 'value-updated' : ''}`}
         layout
       >
         <div className="signal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-sm)' }}>
             {signal.direction === 'BULLISH' ? <TrendingUp size={20} color="var(--color-success)" /> :
              signal.direction === 'BEARISH' ? <TrendingDown size={20} color="var(--color-danger)" /> : null}
             <span className="signal-symbol">{signal.symbol} — ₹{signal.spotPrice?.toLocaleString('en-IN')}</span>
@@ -133,7 +147,7 @@ function SignalCard({ signal }) {
           <ScoreRing score={signal.totalScore} />
           <div className="score-details">
             <div className="signal-score">
-              <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontWeight: 600 }}>Score:</span>
+              <span className="text-muted fw-semibold" style={{ fontSize: 'var(--font-sm)' }}>Score:</span>
               <div className="score-bar">
                 <motion.div
                   className={`score-fill ${dirClass}`}
@@ -148,14 +162,14 @@ function SignalCard({ signal }) {
             </div>
             <ConfidenceMeter confidence={signal.confidence} />
             {signal.confidence !== 'LOW' && (
-              <p style={{ color: 'var(--color-warning)', fontWeight: 600, fontSize: '0.85rem', marginTop: '0.35rem' }}>
+              <p className="text-warning fw-semibold" style={{ fontSize: 'var(--font-sm)', marginTop: 'var(--space-xs)' }}>
                 Trade Type: {signal.tradeType}
               </p>
             )}
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-md)', flexWrap: 'wrap' }}>
           <button
             className="btn btn-primary save-journal-btn"
             onClick={handleSaveToJournal}
@@ -165,7 +179,7 @@ function SignalCard({ signal }) {
             <Save size={14} />
             {saved ? 'Saved!' : saving ? 'Saving...' : isNoSignal ? 'No Signal' : 'Save to Journal'}
           </button>
-          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+          <span className="meta-text">
             {new Date(signal.timestamp).toLocaleString('en-IN')}
           </span>
         </div>
@@ -232,15 +246,22 @@ function SignalCard({ signal }) {
         animate={{ opacity: 1 }}
         transition={{ delay: 0.4 }}
       >
-        <h3
-          style={{ cursor: 'pointer', userSelect: 'none' }}
-          onClick={() => setExpandedRules(!expandedRules)}
-        >
-          Rule-by-Rule Breakdown
-          {expandedRules ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+        <h3>
+          <button
+            type="button"
+            className="rule-toggle"
+            onClick={() => setExpandedRules(!expandedRules)}
+            aria-expanded={expandedRules}
+            aria-controls="rule-breakdown-list"
+          >
+            <span>Rule-by-Rule Breakdown</span>
+            {expandedRules ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </button>
         </h3>
         <AnimatePresence>
-          {expandedRules && signal.ruleResults?.map((rule, idx) => (
+          {expandedRules && (
+          <div id="rule-breakdown-list">
+          {signal.ruleResults?.map((rule, idx) => (
             <motion.div
               className="rule-item"
               key={idx}
@@ -259,6 +280,8 @@ function SignalCard({ signal }) {
               {rule.value && <p className="rule-value">{rule.value}</p>}
             </motion.div>
           ))}
+          </div>
+          )}
         </AnimatePresence>
       </motion.div>
     </div>

@@ -62,13 +62,31 @@
   --shadow-glow-success: 0 0 20px rgba(16, 185, 129, 0.15);
   --shadow-glow-danger: 0 0 20px rgba(239, 68, 68, 0.15);
 
-  /* Spacing */
-  --space-xs: 0.25rem;
-  --space-sm: 0.5rem;
-  --space-md: 1rem;
-  --space-lg: 1.5rem;
-  --space-xl: 2rem;
-  --space-2xl: 3rem;
+  /* Spacing — 4px rhythm (0.25rem = 4px) */
+  --space-2xs: 0.125rem; /* 2px */
+  --space-xs: 0.25rem;   /* 4px */
+  --space-sm: 0.5rem;    /* 8px */
+  --space-md: 1rem;      /* 16px */
+  --space-lg: 1.5rem;    /* 24px */
+  --space-xl: 2rem;      /* 32px */
+  --space-2xl: 3rem;     /* 48px */
+
+  /* Type scale — single modular scale */
+  --font-2xs: 0.7rem;    /* 11px — micro labels, tags */
+  --font-xs: 0.75rem;    /* 12px — captions, timestamps */
+  --font-sm: 0.85rem;    /* 14px — body-small, secondary */
+  --font-base: 0.9rem;   /* 14.5px — default body */
+  --font-md: 1rem;       /* 16px — emphasized body, section titles */
+  --font-lg: 1.2rem;     /* 19px — stat values, sub-headings */
+  --font-xl: 1.35rem;    /* 22px — card titles */
+  --font-2xl: 1.75rem;   /* 28px — page titles */
+  --font-3xl: 3.5rem;    /* 56px — hero numerals */
+
+  /* Font weights */
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-extrabold: 800;
 
   /* Transitions */
   --transition-fast: 150ms ease;
@@ -495,16 +513,22 @@ body {
   justify-content: center;
 }
 
+/* Small button variant — token-driven, replaces one-off inline sizing. */
+.btn-sm {
+  font-size: var(--font-xs);
+  padding: 0.35rem 0.7rem;
+}
+
 /* === Dashboard === */
 .dashboard-header {
   margin-bottom: var(--space-xl);
 }
 
 .dashboard-header h1 {
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: var(--font-2xl);
+  font-weight: var(--weight-extrabold);
   letter-spacing: -0.03em;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-xs);
   background: linear-gradient(135deg, var(--text-primary), var(--color-accent));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -811,22 +835,42 @@ body {
 
 .rule-results h3 {
   margin-bottom: var(--space-md);
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: var(--font-md);
+  font-weight: var(--weight-bold);
   color: var(--text-primary);
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-sm);
 }
+
+/* Collapsible rule-breakdown toggle — a real button for keyboard/AT support,
+   styled to read as the section heading it replaced. */
+.rule-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+  text-align: left;
+  user-select: none;
+}
+.rule-toggle:hover { color: var(--color-accent); }
 
 .rule-item {
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   padding: var(--space-md);
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--space-sm);
   transition: all var(--transition-fast);
-  cursor: pointer;
 }
 
 .rule-item:hover {
@@ -940,10 +984,10 @@ body {
 
 /* === Journal Page === */
 .journal-page h1 {
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: var(--font-2xl);
+  font-weight: var(--weight-extrabold);
   letter-spacing: -0.03em;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-xs);
 }
 
 .journal-page > p {
@@ -975,11 +1019,15 @@ body {
 
 .stat-value {
   display: block;
-  font-size: 1.5rem;
-  font-weight: 800;
+  font-size: var(--font-xl);
+  font-weight: var(--weight-extrabold);
   color: var(--text-primary);
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
 }
+
+/* Compact stat value — used where more stats share a row (Analytics) */
+.stat-value--compact { font-size: var(--font-lg); }
 
 .stat-label {
   display: block;
@@ -1108,8 +1156,31 @@ body {
 .journal-feedback-tag {
   padding: 0.1rem 0.4rem;
   border-radius: var(--radius-sm);
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: var(--font-2xs);
+  font-weight: var(--weight-semibold);
+}
+
+/* Outcome chip — the headline number (P&L / unrealized) surfaced in the
+   trade-card header so it's the first thing the eye hits. */
+.outcome-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0.15rem 0.55rem;
+  border-radius: var(--radius-full);
+  font-size: var(--font-xs);
+  font-weight: var(--weight-bold);
+  font-variant-numeric: tabular-nums;
+  border: 1px solid transparent;
+}
+.outcome-chip.positive { background: var(--color-success-bg); color: var(--color-success); border-color: var(--color-success-border); }
+.outcome-chip.negative { background: var(--color-danger-bg); color: var(--color-danger); border-color: var(--color-danger-border); }
+.outcome-chip-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse-dot 2s ease-in-out infinite;
 }
 
 .journal-feedback-tag.good_signal { background: var(--color-success-bg); color: var(--color-success); }
@@ -1143,6 +1214,7 @@ body {
 }
 
 .journal-detail { display: flex; flex-direction: column; }
+.journal-detail > span:last-child { font-variant-numeric: tabular-nums; }
 .detail-label { font-size: 0.7rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.1rem; font-weight: 600; letter-spacing: 0.03em; }
 
 .trade-signals { margin-top: 0.5rem; }
@@ -1210,10 +1282,10 @@ body {
 
 /* === Learning === */
 .learning-page h1 {
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: var(--font-2xl);
+  font-weight: var(--weight-extrabold);
   letter-spacing: -0.03em;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-xs);
 }
 
 .learning-page > p {
@@ -1344,10 +1416,10 @@ body {
 
 /* Rules Page */
 .rules-page h1 {
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: var(--font-2xl);
+  font-weight: var(--weight-extrabold);
   letter-spacing: -0.03em;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-xs);
 }
 .rules-page > p { color: var(--text-secondary); margin-bottom: var(--space-xl); }
 
@@ -1413,10 +1485,10 @@ body {
 
 /* === Analytics Page === */
 .analytics-page h1 {
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: var(--font-2xl);
+  font-weight: var(--weight-extrabold);
   letter-spacing: -0.03em;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-xs);
 }
 
 .analytics-page > p {
@@ -1447,10 +1519,10 @@ body {
 
 /* === Achievements Page === */
 .achievements-page h1 {
-  font-size: 1.75rem;
-  font-weight: 800;
+  font-size: var(--font-2xl);
+  font-weight: var(--weight-extrabold);
   letter-spacing: -0.03em;
-  margin-bottom: 0.3rem;
+  margin-bottom: var(--space-xs);
 }
 
 .achievements-page > p {
@@ -1563,22 +1635,6 @@ body {
 }
 
 /* === Loading & Error States === */
-.loading {
-  text-align: center;
-  padding: 3rem;
-  color: var(--text-muted);
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid var(--border-color);
-  border-top-color: var(--color-accent);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin: 0 auto 1rem;
-}
-
 .error-msg {
   background: var(--color-danger-bg);
   border: 1px solid var(--color-danger-border);
@@ -1610,9 +1666,44 @@ body {
 }
 
 .empty-state p {
-  font-size: 0.9rem;
+  font-size: var(--font-base);
   max-width: 400px;
   margin: 0 auto;
+}
+
+/* === Error State (recoverable) === */
+.error-state {
+  text-align: center;
+  padding: var(--space-2xl) var(--space-xl);
+  color: var(--text-secondary);
+  background: var(--bg-card);
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-lg);
+}
+
+.error-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: var(--space-md);
+  border-radius: var(--radius-full);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.error-state h3 {
+  font-size: var(--font-md);
+  font-weight: var(--weight-bold);
+  color: var(--text-primary);
+  margin-bottom: var(--space-sm);
+}
+
+.error-state p {
+  font-size: var(--font-base);
+  max-width: 420px;
+  margin: 0 auto var(--space-lg);
 }
 
 /* === Footer === */
@@ -1745,10 +1836,18 @@ body {
 
 .modal-actions {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--space-sm);
   margin-top: var(--space-lg);
   justify-content: flex-end;
 }
+
+/* Vertical stack of full-width choice buttons inside a modal. */
+.modal-btn-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.modal-btn-column .btn { justify-content: center; }
 
 /* === Keyboard Shortcuts === */
 .kbd {
@@ -1766,7 +1865,8 @@ body {
 }
 
 /* === Shimmer loading placeholder === */
-.shimmer {
+.shimmer,
+.skeleton {
   background: linear-gradient(90deg, var(--bg-card) 25%, var(--bg-elevated) 50%, var(--bg-card) 75%);
   background-size: 200% 100%;
   animation: shimmer 1.5s ease-in-out infinite;
@@ -1778,6 +1878,53 @@ body {
   100% { background-position: 200% 0; }
 }
 
+/* Highlight-on-update — a brief accent flash confirming a value refreshed.
+   Duration ~450ms, natural ease; neutralized under prefers-reduced-motion. */
+@keyframes value-flash {
+  0% { box-shadow: 0 0 0 0 var(--color-accent-bg); }
+  30% { box-shadow: 0 0 0 3px var(--color-accent-bg); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.value-updated {
+  animation: value-flash 0.45s ease-out;
+}
+
+/* Skeleton building blocks — sized to match the real content they stand in
+   for, so swapping the real data in causes zero layout shift. */
+.skeleton-line {
+  height: 0.75rem;
+  border-radius: var(--radius-sm);
+  margin: 0;
+}
+.skeleton-line.sm { height: 0.6rem; }
+.skeleton-line.lg { height: 1.1rem; }
+.skeleton-w-40 { width: 40%; }
+.skeleton-w-50 { width: 50%; }
+.skeleton-w-60 { width: 60%; }
+.skeleton-w-70 { width: 70%; }
+.skeleton-w-100 { width: 100%; }
+
+/* Stat-card skeleton reuses the real .stat-card box so grid + spacing match. */
+.skeleton-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding-top: var(--space-xs);
+}
+
+/* Generic card-body skeleton for chart / signal-card placeholders. */
+.skeleton-card-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+.skeleton-chart {
+  height: 200px;
+  width: 100%;
+  border-radius: var(--radius-md);
+}
+
 /* === Gradient text utility === */
 .gradient-text {
   background: linear-gradient(135deg, var(--color-accent), var(--color-success));
@@ -1785,6 +1932,29 @@ body {
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
+
+/* === Text/color helper utilities (token-backed) ===
+   Small, composable classes so components lean on the type scale
+   and semantic colors instead of inline literals. */
+.text-muted { color: var(--text-muted); }
+.text-secondary { color: var(--text-secondary); }
+.text-success { color: var(--color-success); }
+.text-danger { color: var(--color-danger); }
+.text-warning { color: var(--color-warning); }
+.text-accent { color: var(--color-accent); }
+
+.fw-semibold { font-weight: var(--weight-semibold); }
+.fw-bold { font-weight: var(--weight-bold); }
+
+/* Inline meta text: timestamps, hints, footnotes */
+.meta-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-xs);
+  color: var(--text-muted);
+}
+.meta-text--sm { font-size: var(--font-sm); }
 
 /* === Focus visible for keyboard navigation === */
 *:focus-visible {
@@ -1826,4 +1996,49 @@ body {
 ::selection {
   background: var(--color-accent-bg);
   color: var(--color-accent);
+}
+
+/* ============================================
+   Reduced Motion — respect the OS/user setting.
+   Neutralizes decorative + incidental animation while keeping
+   layout intact. Purely-decorative infinite loops (rotating banner
+   glow, pulsing dots, shimmer) are switched off entirely; functional
+   transitions collapse to near-instant so state changes are still
+   perceivable without movement.
+   ============================================ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Kill decorative infinite loops outright so nothing keeps moving. */
+  .market-status-dot,
+  .outcome-chip-dot,
+  .streak-banner::before,
+  .shimmer,
+  .skeleton,
+  .spinning,
+  .loader-ring,
+  .refresh-btn:not(:disabled):hover {
+    animation: none !important;
+  }
+
+  /* Skeletons should still read as placeholders without the shimmer,
+     so give them a flat elevated fill. */
+  .shimmer,
+  .skeleton {
+    background: var(--bg-elevated) !important;
+  }
+
+  /* Keep the spinner meaningful (it signals "working") but make it a
+     static ring rather than a spin, paired with its text label. */
+  .loader-ring {
+    animation: none !important;
+    opacity: 0.6;
+  }
 }

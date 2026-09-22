@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { RefreshCw, Activity, Clock, Zap } from 'lucide-react';
 import axios from 'axios';
 import SignalCard from '../components/SignalCard';
+import { SignalCardSkeleton } from '../components/Skeletons';
 import { useToast } from '../context/ToastContext';
 
 const SYMBOLS = [
@@ -153,16 +154,11 @@ function Dashboard() {
       </motion.div>
 
       {loading && !signal && (
-        <motion.div
-          className="loading"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-        >
-          <div className="loading-spinner"></div>
-          <p>Fetching data from NSE & analyzing 7 rules...</p>
-          <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-            <Activity size={12} /> This may take a few seconds during market hours
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+          <p className="meta-text meta-text--sm" style={{ marginBottom: 'var(--space-md)' }}>
+            <Activity size={12} /> Fetching data from NSE & analyzing 7 rules… this may take a few seconds during market hours.
           </p>
+          <SignalCardSkeleton />
         </motion.div>
       )}
 
@@ -187,7 +183,7 @@ function Dashboard() {
       )}
 
       {/* Quick info footer */}
-      <div style={{ marginTop: 'var(--space-xl)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+      <div className="text-muted" style={{ marginTop: 'var(--space-xl)', fontSize: 'var(--font-sm)' }}>
         <p>Score &ge; &pm;3 triggers a signal. Score &ge; &pm;5 = HIGH confidence. Nearest weekly expiry analyzed.</p>
       </div>
     </div>

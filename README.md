@@ -10,13 +10,17 @@ A web application that generates options trading signals for NSE (Nifty, BankNif
 
 ## Features
 
-- **Live Signal Dashboard** — Real-time signal generation for NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY
+- **Live Signal Dashboard** — Real-time signal generation for NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, with optional 60-second auto-refresh
 - **7-Rule Scoring System** — Multiple independent indicators must agree before a signal fires
 - **Full Transparency** — Every signal shows exactly which rules triggered and why
 - **Risk Management** — Stop-loss, targets, position sizing included with every signal
-- **Learning Module** — 10 educational modules explaining every concept used in signal generation
+- **Trade Journal** — Save signals as trades, monitor live spot prices, auto-close at SL/target, and record feedback on each signal
+- **Performance Analytics** — Win rate, cumulative P&L, P&L by symbol, best/worst trades, and bullish vs. bearish breakdowns
+- **Achievements** — Trading streaks and unlockable milestones to reinforce discipline
+- **Learning Module** — Educational modules explaining every concept used in signal generation
 - **Trading Rules** — Professional trading checklist (pre-trade, entry, exit, position sizing)
-- **Dark Theme UI** — Clean, responsive dashboard
+- **Light & Dark Theme** — Clean, responsive UI that defaults to your OS color scheme and remembers your choice
+- **Accessible & Polished** — Keyboard-navigable, respects `prefers-reduced-motion`, layout-matched loading skeletons, and recoverable error states
 
 ---
 
@@ -43,7 +47,7 @@ The engine uses a **weighted scoring system**:
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) v16 or higher (includes npm)
+- [Node.js](https://nodejs.org/) v18 or higher (includes npm)
 
 ### Installation
 
@@ -93,9 +97,13 @@ Frontend opens at `http://localhost:3000`, API at `http://localhost:5000`.
 1. Open the app → Dashboard shows NIFTY by default
 2. Click any symbol button to analyze that instrument
 3. Read the **Rule-by-Rule Breakdown** to understand why the signal was generated
-4. Check **Risk Management** section for stop-loss and targets
-5. Visit the **Learning** tab to understand each concept in depth
-6. Visit the **Trading Rules** tab for the complete pre-trade checklist
+4. Check the **Risk Management** section for stop-loss and targets
+5. Click **Save to Journal** to track a signal as a trade
+6. Visit the **Journal** tab to monitor open trades, check live prices, close trades, and leave feedback
+7. Visit the **Analytics** tab to review win rate, cumulative P&L, and per-symbol performance
+8. Visit the **Achievements** tab to track streaks and unlock milestones
+9. Visit the **Learning** tab to understand each concept in depth
+10. Visit the **Trading Rules** tab for the complete pre-trade checklist
 
 ### Signal Types
 
@@ -125,10 +133,12 @@ Frontend opens at `http://localhost:3000`, API at `http://localhost:5000`.
 │       └── learningContent.js # Educational content (10 modules)
 ├── client/                    # Frontend (React 18)
 │   ├── src/
-│   │   ├── App.js            # Main app with routing
-│   │   ├── pages/            # Dashboard, Learning, Rules pages
-│   │   ├── components/       # SignalCard component
-│   │   └── styles.css        # Dark theme styling
+│   │   ├── App.js            # Main app shell, routing, navigation
+│   │   ├── pages/            # Dashboard, Journal, Analytics, Achievements,
+│   │   │                     #   Learning, LearningModule, Rules
+│   │   ├── components/       # SignalCard, Skeletons, StateViews, ErrorBoundary
+│   │   ├── context/          # ThemeContext (light/dark), ToastContext
+│   │   └── styles.css        # Design tokens + theming (light & dark)
 │   ├── public/
 │   └── package.json
 ├── TECHNICAL_DOCS.md          # Detailed technical documentation
@@ -141,24 +151,57 @@ Frontend opens at `http://localhost:3000`, API at `http://localhost:5000`.
 
 ## Tech Stack
 
-- **Backend**: Node.js, Express.js
+- **Backend**: Node.js, Express.js (with Helmet, compression, rate limiting)
 - **Frontend**: React 18, React Router v6
+- **Charts**: Recharts
+- **Animation**: Framer Motion (respects `prefers-reduced-motion`)
+- **Icons**: Lucide React
 - **Data Source**: NSE India (via [stock-nse-india](https://www.npmjs.com/package/stock-nse-india) package)
-- **Styling**: Custom CSS (dark theme, no external UI libraries)
+- **Styling**: Custom CSS with a token-based design system (light & dark themes, no external UI kit)
 
 ---
 
 ## API Reference
 
+**Signals**
+
 | Endpoint | Method | Description |
 |----------|--------|-------------|
 | `/api/signals/generate/:symbol` | GET | Generate signal for a symbol |
 | `/api/signals/scan` | GET | Generate signals for all tracked symbols |
+
+**NSE data**
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
 | `/api/nse/option-chain/:symbol` | GET | Raw option chain data |
 | `/api/nse/vix` | GET | India VIX current value |
+| `/api/nse/index/:symbol` | GET | Index data for a symbol |
+| `/api/nse/market-status` | GET | Current market open/closed status |
+
+**Trade journal**
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/journal` | GET | List all trades |
+| `/api/journal/open` | GET | List open trades only |
+| `/api/journal/closed` | GET | List closed trades only |
+| `/api/journal/stats` | GET | Aggregate stats (win rate, P&L, signal accuracy) |
+| `/api/journal` | POST | Save a new trade |
+| `/api/journal/:id/close` | POST | Close a trade manually at an exit price |
+| `/api/journal/check-prices` | POST | Refresh live prices; auto-close at SL/target |
+| `/api/journal/:id/feedback` | POST | Record feedback on a signal |
+| `/api/journal/:id` | PUT | Update a trade |
+| `/api/journal/:id` | DELETE | Delete a trade |
+
+**Learning & misc**
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
 | `/api/learning/modules` | GET | List all learning modules |
 | `/api/learning/modules/:id` | GET | Get specific module content |
 | `/api/learning/rules` | GET | Get trading rules checklist |
+| `/api/health` | GET | Server health, uptime, and memory usage |
 
 ---
 
