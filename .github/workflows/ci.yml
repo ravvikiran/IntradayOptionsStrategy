@@ -26,6 +26,9 @@ jobs:
         run: npx eslint server
       - name: Test
         run: npm test
+      - name: Test (client)
+        run: npm test
+        working-directory: client
       - name: Build client
         run: npm run build
         env:

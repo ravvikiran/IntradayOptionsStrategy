@@ -1,46 +1,95 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { RefreshCw, Activity, Clock, Zap } from 'lucide-react';
+import { RefreshCw, Activity, AlertTriangle } from 'lucide-react';
 import axios from 'axios';
 import SignalCard from '../components/SignalCard';
+import MarketStrip from '../components/MarketStrip';
+import RiskPanel from '../components/RiskPanel';
+import Disclaimer from '../components/Disclaimer';
+import OIChart from '../components/charts/OIChart';
 import { SignalCardSkeleton } from '../components/Skeletons';
 import { useToast } from '../context/ToastContext';
+import { formatIstTime, parseNseTimestamp, timeAgo } from '../utils/format';
 
 const SYMBOLS = [
-  { symbol: 'NIFTY', label: 'NIFTY 50', emoji: '📈' },
-  { symbol: 'BANKNIFTY', label: 'BANK NIFTY', emoji: '🏦' },
-  { symbol: 'FINNIFTY', label: 'FIN NIFTY', emoji: '💳' },
-  { symbol: 'MIDCPNIFTY', label: 'MIDCAP NIFTY', emoji: '🔷' },
+  { symbol: 'NIFTY', label: 'NIFTY 50' },
+  { symbol: 'BANKNIFTY', label: 'BANK NIFTY' },
+  { symbol: 'FINNIFTY', label: 'FIN NIFTY' },
+  { symbol: 'MIDCPNIFTY', label: 'MIDCAP NIFTY' },
 ];
+
+const REFRESH_SECONDS = 60;
+// If the market is open and NSE's own timestamp is older than this, the data is stale.
+const STALE_AFTER_MS = 5 * 60 * 1000;
+
+// NSE returns { marketState: [{ market: "Capital Market", marketStatus: "Open", ... }] }
+function detectMarketOpen(marketStatus) {
+  if (!marketStatus) return null;
+  if (Array.isArray(marketStatus.marketState)) {
+    const capital = marketStatus.marketState.find(m => m.market === 'Capital Market');
+    if (capital) return capital.marketStatus === 'Open';
+    return marketStatus.marketState.some(m => m.marketStatus === 'Open');
+  }
+  if (Array.isArray(marketStatus)) {
+    return marketStatus.some(m => m.marketStatus === 'Open' || m.status === 'Open');
+  }
+  return marketStatus.status === 'open' || marketStatus.marketStatus === 'Open';
+}
+
+function isTypingTarget(el) {
+  return el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+}
 
 function Dashboard() {
   const [selectedSymbol, setSelectedSymbol] = useState('NIFTY');
   const [signal, setSignal] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [lastUpdate, setLastUpdate] = useState(null);
+  const [lastFetchAt, setLastFetchAt] = useState(null);
   const [marketStatus, setMarketStatus] = useState(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
-  const intervalRef = useRef(null);
-  const toast = useToast();
+  const [now, setNow] = useState(Date.now());
 
-  const fetchSignal = useCallback(async (symbol, silent = false) => {
-    if (!silent) setLoading(true);
-    setError(null);
-    try {
-      const response = await axios.get(`/api/signals/generate/${symbol}`);
-      setSignal(response.data);
-      setLastUpdate(new Date());
-      if (silent) toast.success('Signal refreshed');
-    } catch (err) {
-      const msg = err.response?.data?.message || err.response?.data?.error || 'Failed to fetch signal. NSE might be down or market is closed.';
-      setError(msg);
-      setSignal(null);
-      if (silent) toast.error('Refresh failed');
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+  const toast = useToast();
+  const requestId = useRef(0);
+  const signalRef = useRef(null);
+  const loadingRef = useRef(false);
+  const nextRefreshAt = useRef(0);
+
+  signalRef.current = signal;
+
+  const fetchSignal = useCallback(
+    async (symbol, silent = false) => {
+      if (loadingRef.current && silent) return;
+      const id = ++requestId.current;
+      loadingRef.current = true;
+      if (!silent) setLoading(true);
+      try {
+        const response = await axios.get(`/api/signals/generate/${symbol}`);
+        if (id !== requestId.current) return; // a newer request superseded this one
+        setSignal(response.data);
+        setError(null);
+        setLastFetchAt(Date.now());
+      } catch (err) {
+        if (id !== requestId.current) return;
+        const msg =
+          err.response?.data?.message ||
+          err.response?.data?.error ||
+          'Failed to fetch signal. NSE might be down or the market is closed.';
+        setError(msg);
+        // Keep the last good data for the same symbol on screen; it is flagged as stale below.
+        if (!signalRef.current || signalRef.current.symbol !== symbol) setSignal(null);
+        if (silent) toast.error('Auto-refresh failed. Showing the last data.');
+      } finally {
+        if (id === requestId.current) {
+          loadingRef.current = false;
+          setLoading(false);
+          nextRefreshAt.current = Date.now() + REFRESH_SECONDS * 1000;
+        }
+      }
+    },
+    [toast]
+  );
 
   const fetchMarketStatus = useCallback(async () => {
     try {
@@ -52,140 +101,160 @@ function Dashboard() {
   }, []);
 
   useEffect(() => {
+    setSignal(null);
+    setError(null);
     fetchSignal(selectedSymbol);
     fetchMarketStatus();
   }, [selectedSymbol, fetchSignal, fetchMarketStatus]);
 
-  // Auto-refresh every 60 seconds
+  // One 1-second clock drives the "x ago" labels and the auto-refresh countdown.
+  // Auto-refresh pauses while the tab is hidden to save NSE requests.
   useEffect(() => {
-    if (autoRefresh) {
-      intervalRef.current = setInterval(() => {
+    const timer = setInterval(() => {
+      const t = Date.now();
+      setNow(t);
+      if (autoRefresh && document.visibilityState === 'visible' && t >= nextRefreshAt.current && !loadingRef.current) {
         fetchSignal(selectedSymbol, true);
-      }, 60000);
-    }
-    return () => {
-      if (intervalRef.current) clearInterval(intervalRef.current);
-    };
+      }
+    }, 1000);
+    return () => clearInterval(timer);
   }, [autoRefresh, selectedSymbol, fetchSignal]);
 
-  // NSE returns { marketState: [{ market: "Capital Market", marketStatus: "Open", ... }] }
-  const isMarketOpen = (() => {
-    if (!marketStatus) return false;
-    // Check marketState array for Capital Market status
-    if (marketStatus.marketState && Array.isArray(marketStatus.marketState)) {
-      const capitalMarket = marketStatus.marketState.find(m => m.market === 'Capital Market');
-      if (capitalMarket) return capitalMarket.marketStatus === 'Open';
-      // Fallback: check if any market is open
-      return marketStatus.marketState.some(m => m.marketStatus === 'Open');
-    }
-    // Legacy/fallback checks
-    if (Array.isArray(marketStatus)) {
-      return marketStatus.some(m => m.marketStatus === 'Open' || m.status === 'Open');
-    }
-    return marketStatus.status === 'open' || marketStatus.marketStatus === 'Open';
-  })();
+  useEffect(() => {
+    if (autoRefresh) nextRefreshAt.current = Date.now() + REFRESH_SECONDS * 1000;
+  }, [autoRefresh]);
+
+  // Keyboard: 1-4 switch index, R refreshes.
+  useEffect(() => {
+    const onKey = e => {
+      if (e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
+      const index = Number(e.key) - 1;
+      if (index >= 0 && index < SYMBOLS.length) setSelectedSymbol(SYMBOLS[index].symbol);
+      else if (e.key.toLowerCase() === 'r') fetchSignal(selectedSymbol);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedSymbol, fetchSignal]);
+
+  const isMarketOpen = detectMarketOpen(marketStatus);
+  const snapshot = signal?.marketSnapshot;
+  const dataTime = parseNseTimestamp(snapshot?.dataAsOf);
+  const dataAge = dataTime ? now - dataTime.getTime() : null;
+  const isStale = Boolean(error && signal) || (isMarketOpen === true && dataAge !== null && dataAge > STALE_AFTER_MS);
+  const secondsToRefresh = Math.max(0, Math.ceil((nextRefreshAt.current - now) / 1000));
+
+  let freshness = { tone: 'muted', text: 'Waiting for data' };
+  if (signal) {
+    if (error) freshness = { tone: 'warn', text: `Refresh failed. Showing data from ${formatIstTime(lastFetchAt ? new Date(lastFetchAt) : null)}` };
+    else if (isStale) freshness = { tone: 'warn', text: `Stale: NSE data is ${timeAgo(dataTime, now).replace(' ago', '')} old` };
+    else if (isMarketOpen === false) freshness = { tone: 'muted', text: 'Market closed: showing last session data' };
+    else freshness = { tone: 'ok', text: 'Data is current' };
+  }
 
   return (
-    <div className="dashboard">
-      <motion.div
-        className="dashboard-header"
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3 }}
-      >
-        <h1>Signal Dashboard</h1>
-        <p>Real-time options trading signals powered by 7-rule analysis engine</p>
-        {marketStatus && (
-          <div className={`market-status ${isMarketOpen ? 'open' : 'closed'}`}>
-            <span className="market-status-dot" />
-            <span>{isMarketOpen ? 'Market Open' : 'Market Closed'}</span>
-          </div>
-        )}
-      </motion.div>
-
-      <motion.div
-        className="symbol-selector"
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-      >
-        {SYMBOLS.map(({ symbol, label, emoji }) => (
-          <button
-            key={symbol}
-            className={`symbol-btn ${selectedSymbol === symbol ? 'active' : ''}`}
-            onClick={() => setSelectedSymbol(symbol)}
-            aria-pressed={selectedSymbol === symbol}
-          >
-            <span aria-hidden="true">{emoji}</span> {label}
-          </button>
-        ))}
-      </motion.div>
-
-      <motion.div
-        className="dashboard-actions"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.2 }}
-      >
-        <button
-          className="btn btn-primary refresh-btn"
-          onClick={() => fetchSignal(selectedSymbol)}
-          disabled={loading}
-          aria-label="Refresh signal data"
-        >
-          <RefreshCw size={16} className={loading ? 'spinning' : ''} />
-          {loading ? 'Analyzing...' : 'Refresh Signal'}
-        </button>
-
-        <label className="auto-refresh-toggle">
-          <input
-            type="checkbox"
-            checked={autoRefresh}
-            onChange={(e) => setAutoRefresh(e.target.checked)}
-          />
-          <span>Auto-refresh (60s)</span>
-        </label>
-
-        {lastUpdate && (
-          <span className="last-update">
-            <Clock size={12} /> Updated {lastUpdate.toLocaleTimeString('en-IN')}
+    <div className="dashboard terminal-page">
+      <div className="page-title-row">
+        <div>
+          <h1>Signal terminal</h1>
+          <p className="page-sub">7-rule options flow analysis for NSE indices</p>
+        </div>
+        <div className="status-cluster">
+          {isMarketOpen !== null && (
+            <span className={`status-chip ${isMarketOpen ? 'open' : 'closed'}`}>
+              <span className="status-dot" aria-hidden="true" />
+              {isMarketOpen ? 'Market open' : 'Market closed'}
+            </span>
+          )}
+          <span className={`status-chip fresh-${freshness.tone}`} role="status" aria-live="polite">
+            {isStale && <AlertTriangle size={12} aria-hidden="true" />}
+            {freshness.text}
           </span>
-        )}
-      </motion.div>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="tabs" role="group" aria-label="Index">
+          {SYMBOLS.map(({ symbol, label }, i) => (
+            <button
+              key={symbol}
+              type="button"
+              className={`tab ${selectedSymbol === symbol ? 'active' : ''}`}
+              onClick={() => setSelectedSymbol(symbol)}
+              aria-pressed={selectedSymbol === symbol}
+              title={`Press ${i + 1}`}
+            >
+              {label}
+              <kbd className="kbd">{i + 1}</kbd>
+            </button>
+          ))}
+        </div>
+
+        <div className="toolbar-right">
+          {snapshot?.dataAsOf && (
+            <span className="meta-text" title="Timestamp from NSE on the option chain">
+              NSE {formatIstTime(dataTime)} IST
+            </span>
+          )}
+          <label className="auto-refresh-toggle">
+            <input type="checkbox" checked={autoRefresh} onChange={e => setAutoRefresh(e.target.checked)} />
+            <span>
+              Auto {autoRefresh ? `(${secondsToRefresh}s)` : `(${REFRESH_SECONDS}s)`}
+            </span>
+          </label>
+          <button
+            className="btn btn-primary refresh-btn"
+            onClick={() => fetchSignal(selectedSymbol)}
+            disabled={loading}
+            aria-label="Refresh signal data"
+            title="Press R"
+          >
+            <RefreshCw size={14} className={loading ? 'spinning' : ''} />
+            {loading ? 'Analyzing' : 'Refresh'}
+            <kbd className="kbd">R</kbd>
+          </button>
+        </div>
+      </div>
+
+      <Disclaimer />
 
       {loading && !signal && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
           <p className="meta-text meta-text--sm" style={{ marginBottom: 'var(--space-md)' }}>
-            <Activity size={12} /> Fetching data from NSE & analyzing 7 rules… this may take a few seconds during market hours.
+            <Activity size={12} /> Fetching NSE data and running 7 rules. This can take a few seconds.
           </p>
           <SignalCardSkeleton />
         </motion.div>
       )}
 
       {error && (
-        <motion.div
-          className="error-msg"
-          initial={{ opacity: 0, scale: 0.95 }}
-          animate={{ opacity: 1, scale: 1 }}
-        >
-          <Zap size={16} /> {error}
-        </motion.div>
+        <div className="error-msg" role="alert">
+          <AlertTriangle size={16} /> <span>{error}</span>
+        </div>
       )}
 
-      {signal && !loading && (
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-        >
-          <SignalCard signal={signal} />
-        </motion.div>
+      {signal && (
+        <>
+          <MarketStrip snapshot={snapshot} />
+          <div className="terminal-grid">
+            <div className="terminal-col">
+              <SignalCard signal={signal} />
+            </div>
+            <div className="terminal-col">
+              <section className="panel" aria-labelledby="oi-title">
+                <header className="panel-header">
+                  <h2 id="oi-title">Open interest by strike</h2>
+                </header>
+                <OIChart snapshot={snapshot} />
+              </section>
+              <RiskPanel signal={signal} />
+            </div>
+          </div>
+        </>
       )}
 
-      {/* Quick info footer */}
-      <div className="text-muted" style={{ marginTop: 'var(--space-xl)', fontSize: 'var(--font-sm)' }}>
-        <p>Score &ge; &pm;3 triggers a signal. Score &ge; &pm;5 = HIGH confidence. Nearest weekly expiry analyzed.</p>
-      </div>
+      <p className="footnote">
+        Score &ge; &plusmn;{signal?.threshold ?? 3} triggers a signal. Score &ge; &plusmn;5 is HIGH confidence. Nearest weekly expiry analyzed.
+      </p>
     </div>
   );
 }

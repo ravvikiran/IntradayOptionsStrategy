@@ -419,9 +419,79 @@ class SignalEngine {
       }
     }
 
-    return { strike: recommendedStrike, explanation };
+    const optionType = direction === 'BULLISH' ? 'CE' : 'PE';
+    const row = records.find(r => r.strikePrice === recommendedStrike);
+    const leg = row && row[optionType];
+    return {
+      strike: recommendedStrike,
+      explanation,
+      optionType,
+      premium: leg && Number.isFinite(leg.lastPrice) ? leg.lastPrice : null,
+      iv: leg && Number.isFinite(leg.impliedVolatility) ? leg.impliedVolatility : null,
+    };
   }
 
+  /**
+   * Compact, chart-ready view of the option chain: OI by strike around the money,
+   * key levels, and when NSE produced the data. Pure data, no scoring.
+   */
+  buildMarketSnapshot(optionChainData = {}, vixData = null) {
+    const records = optionChainData?.filtered?.data || [];
+    const spot = optionChainData?.records?.underlyingValue || 0;
+
+    let totalCallOI = 0;
+    let totalPutOI = 0;
+    let maxCall = { strike: 0, oi: 0 };
+    let maxPut = { strike: 0, oi: 0 };
+    records.forEach(r => {
+      const callOI = r.CE?.openInterest || 0;
+      const putOI = r.PE?.openInterest || 0;
+      totalCallOI += callOI;
+      totalPutOI += putOI;
+      if (callOI > maxCall.oi) maxCall = { strike: r.strikePrice, oi: callOI };
+      if (putOI > maxPut.oi) maxPut = { strike: r.strikePrice, oi: putOI };
+    });
+
+    const byDistance = [...records].sort(
+      (a, b) => Math.abs(a.strikePrice - spot) - Math.abs(b.strikePrice - spot)
+    );
+    const atm = byDistance[0];
+    const strikes = byDistance
+      .slice(0, 21)
+      .sort((a, b) => a.strikePrice - b.strikePrice)
+      .map(r => ({
+        strike: r.strikePrice,
+        callOI: r.CE?.openInterest || 0,
+        putOI: r.PE?.openInterest || 0,
+        callChgOI: r.CE?.changeinOpenInterest || 0,
+        putChgOI: r.PE?.changeinOpenInterest || 0,
+      }));
+
+    const maxPain = this.analyzeMaxPain(optionChainData).value;
+    const atmIV =
+      atm && (atm.CE?.impliedVolatility || atm.PE?.impliedVolatility)
+        ? ((atm.CE?.impliedVolatility || 0) + (atm.PE?.impliedVolatility || 0)) /
+          ((atm.CE?.impliedVolatility ? 1 : 0) + (atm.PE?.impliedVolatility ? 1 : 0))
+        : null;
+
+    return {
+      spot,
+      atmStrike: atm ? atm.strikePrice : null,
+      expiry: atm?.expiryDate || optionChainData?.records?.expiryDates?.[0] || null,
+      dataAsOf: optionChainData?.records?.timestamp || null,
+      pcr: totalCallOI > 0 ? Number((totalPutOI / totalCallOI).toFixed(2)) : null,
+      totalCallOI,
+      totalPutOI,
+      support: maxPut.strike || null,
+      resistance: maxCall.strike || null,
+      maxPain: typeof maxPain === 'number' ? maxPain : null,
+      atmIV: atmIV === null ? null : Number(atmIV.toFixed(2)),
+      vix: vixData
+        ? { value: vixData.last ?? null, changePercent: vixData.percentChange ?? null }
+        : null,
+      strikes,
+    };
+  }
   /**
    * Master Signal Generator
    * Runs all rules and produces a final signal with full explanation
@@ -444,6 +514,7 @@ class SignalEngine {
         ruleResults: [{ rule: 'Data Check', score: 0, explanation: 'Insufficient option chain data. Market may be closed or data unavailable.', value: 'N/A' }],
         strikeRecommendation: { intraday: null, positional: null },
         riskManagement: this.getRiskManagement('NEUTRAL', 0, { filtered: { data: [] } }),
+        marketSnapshot: this.buildMarketSnapshot(optionChainData, vixData),
       };
     }
 
@@ -517,6 +588,7 @@ class SignalEngine {
       ruleResults: results,
       strikeRecommendation: { intraday: intradayRec, positional: positionalRec },
       riskManagement,
+      marketSnapshot: this.buildMarketSnapshot(optionChainData, vixData),
     };
   }
 

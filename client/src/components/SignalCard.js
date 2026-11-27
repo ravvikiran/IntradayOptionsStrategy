@@ -203,12 +203,12 @@ function SignalCard({ signal }) {
         >
           <h3><Target size={16} /> Strike Recommendation</h3>
           <div className="strike-rec">
-            <h4>Intraday</h4>
+            <h4>Intraday{signal.strikeRecommendation.intraday.premium ? <span className="strike-premium"> &middot; premium &#8377;{signal.strikeRecommendation.intraday.premium}</span> : null}</h4>
             <p>{signal.strikeRecommendation.intraday.explanation}</p>
           </div>
           {signal.strikeRecommendation.positional && (
             <div className="strike-rec">
-              <h4>Positional (2-5 days)</h4>
+              <h4>Positional (2-5 days){signal.strikeRecommendation.positional.premium ? <span className="strike-premium"> &middot; premium &#8377;{signal.strikeRecommendation.positional.premium}</span> : null}</h4>
               <p>{signal.strikeRecommendation.positional.explanation}</p>
             </div>
           )}

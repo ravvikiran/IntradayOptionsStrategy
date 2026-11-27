@@ -293,3 +293,44 @@ describe('getRiskManagement', () => {
     assert.match(engine.getRiskManagement('NEUTRAL', 100, oc).stopLoss, /No signal/);
   });
 });
+
+describe('buildMarketSnapshot', () => {
+  const oc = {
+    records: { underlyingValue: 18010, timestamp: '27-Nov-2026 15:30:00', expiryDates: ['28-Nov-2026'] },
+    filtered: {
+      data: [
+        { strikePrice: 18000, expiryDate: '28-Nov-2026', CE: leg(100), PE: { ...leg(1000), lastPrice: 60 } },
+        { strikePrice: 18100, expiryDate: '28-Nov-2026', CE: { ...leg(900), lastPrice: 80 }, PE: leg(100) },
+      ],
+    },
+  };
+
+  test('reports levels, PCR, ATM strike and the NSE timestamp', () => {
+    const s = engine.buildMarketSnapshot(oc, { last: 14.5, percentChange: -1.2 });
+    assert.equal(s.spot, 18010);
+    assert.equal(s.atmStrike, 18000);
+    assert.equal(s.support, 18000);
+    assert.equal(s.resistance, 18100);
+    assert.equal(s.pcr, 1.1);
+    assert.equal(s.dataAsOf, '27-Nov-2026 15:30:00');
+    assert.equal(s.expiry, '28-Nov-2026');
+    assert.deepEqual(s.vix, { value: 14.5, changePercent: -1.2 });
+    assert.equal(s.strikes.length, 2);
+    assert.equal(s.strikes[0].strike, 18000);
+  });
+
+  test('does not throw on missing data', () => {
+    const s = engine.buildMarketSnapshot(undefined, null);
+    assert.equal(s.spot, 0);
+    assert.deepEqual(s.strikes, []);
+    assert.equal(s.vix, null);
+  });
+
+  test('generateSignal includes the snapshot and the strike premium', () => {
+    const s = engine.generateSignal(oc, null, 'NIFTY');
+    assert.ok(s.marketSnapshot);
+    const rec = engine.getStrikeRecommendation(oc, 'BULLISH', 'intraday');
+    assert.equal(rec.optionType, 'CE');
+    assert.equal(rec.premium, 80);
+  });
+});

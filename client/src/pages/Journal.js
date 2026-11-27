@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
-import { RefreshCw, Trash2, X, Check, MessageSquare } from 'lucide-react';
+import { RefreshCw, Trash2, X, Check, MessageSquare, Download, Upload } from 'lucide-react';
 import axios from 'axios';
 import { useToast } from '../context/ToastContext';
 import { format } from 'date-fns';
@@ -17,7 +17,11 @@ function Journal() {
   const [closePrice, setClosePrice] = useState('');
   const [feedbackModal, setFeedbackModal] = useState(null);
   const [deletingIds, setDeletingIds] = useState([]);
+  const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
+  const [importing, setImporting] = useState(false);
   const modalRef = useRef(null);
+  const importInputRef = useRef(null);
   const toast = useToast();
 
   const fetchData = useCallback(async () => {
@@ -133,6 +137,45 @@ function Journal() {
     }
   };
 
+  // Download through axios (not a plain link) so it also works behind the dev-server proxy.
+  const handleDownload = async (kind) => {
+    try {
+      const res = await axios.get(`/api/journal/export.${kind}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `trade-journal-${format(new Date(), 'yyyy-MM-dd')}.${kind}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Export failed');
+    }
+  };
+
+  // Import a JSON backup exported from this page. Existing trade ids are skipped by the server.
+  const handleImportFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = ''; // allow re-selecting the same file later
+    if (!file) return;
+    if (file.size > 900 * 1024) {
+      toast.error('File is too large (limit about 900 KB).');
+      return;
+    }
+    setImporting(true);
+    try {
+      const parsed = JSON.parse(await file.text());
+      const res = await axios.post('/api/journal/import', parsed);
+      await fetchData();
+      toast.success(`Imported ${res.data.added} trade(s), skipped ${res.data.skipped}`);
+    } catch (err) {
+      toast.error(err instanceof SyntaxError ? 'That file is not valid JSON.' : (err.response?.data?.error || 'Import failed'));
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const getStatusBadge = (status) => {
     const map = {
       'open': { label: 'OPEN', cls: 'status-open' },
@@ -143,9 +186,19 @@ function Journal() {
     return map[status] || { label: status, cls: '' };
   };
 
-  const filteredEntries = activeTab === 'open'
-    ? entries.filter(e => e.status === 'open')
-    : entries.filter(e => e.status !== 'open');
+  const needle = query.trim().toLowerCase();
+  const sorters = {
+    newest: (a, b) => String(b.createdAt || b.entryDate).localeCompare(String(a.createdAt || a.entryDate)),
+    oldest: (a, b) => String(a.createdAt || a.entryDate).localeCompare(String(b.createdAt || b.entryDate)),
+    pnlHigh: (a, b) => (b.pnl ?? -Infinity) - (a.pnl ?? -Infinity),
+    pnlLow: (a, b) => (a.pnl ?? Infinity) - (b.pnl ?? Infinity),
+    symbol: (a, b) => String(a.symbol).localeCompare(String(b.symbol)),
+  };
+  const filteredEntries = entries
+    .filter(e => (activeTab === 'open' ? e.status === 'open' : e.status !== 'open'))
+    .filter(e => !needle || [e.symbol, e.direction, e.strikeType, e.strikePrice, e.notes, e.status]
+      .some(v => v !== null && v !== undefined && String(v).toLowerCase().includes(needle)))
+    .sort(sorters[sortBy]);
 
   // Build cumulative P&L chart data
   const closedTrades = entries
@@ -278,6 +331,36 @@ function Journal() {
             {checkingPrices ? 'Checking...' : 'Check Prices'}
           </button>
         )}
+      </div>
+
+      {/* Search, sort, export and import */}
+      <div className="journal-tools">
+        <input
+          type="search"
+          placeholder="Search symbol, strike, notes"
+          aria-label="Search trades"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+        />
+        <select aria-label="Sort trades" value={sortBy} onChange={e => setSortBy(e.target.value)}>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+          <option value="pnlHigh">P&amp;L: high to low</option>
+          <option value="pnlLow">P&amp;L: low to high</option>
+          <option value="symbol">Symbol A-Z</option>
+        </select>
+        <span className="tool-count">{filteredEntries.length} shown</span>
+        <span className="spacer" />
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDownload('csv')}>
+          <Download size={13} /> CSV
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDownload('json')} title="Full backup that can be imported again">
+          <Download size={13} /> Backup
+        </button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => importInputRef.current?.click()} disabled={importing}>
+          <Upload size={13} /> {importing ? 'Importing...' : 'Import'}
+        </button>
+        <input ref={importInputRef} className="hidden-input" type="file" accept="application/json,.json" onChange={handleImportFile} aria-label="Import journal backup file" />
       </div>
 
       {/* Trade Cards */}

@@ -19,6 +19,10 @@ A web application that generates options trading signals for NSE (Nifty, BankNif
 - **Achievements** — Trading streaks and unlockable milestones to reinforce discipline
 - **Learning Module** — Educational modules explaining every concept used in signal generation
 - **Trading Rules** — Professional trading checklist (pre-trade, entry, exit, position sizing)
+- **Terminal UI** - Dense dark-first layout with monospaced numerals, a key-numbers strip, OI-by-strike chart, expiry payoff diagram, and keyboard shortcuts (1-4 switch index, R refreshes)
+- **Risk & Sizing** - Set capital, risk % and lot sizes; get lots, max loss at stop, breakeven and R:R for the recommended strike
+- **Data Freshness** - NSE timestamp, market status, and a stale-data warning when a refresh fails or the feed is old
+- **Journal Tools** - Search, sort, CSV export, JSON backup and import; atomic writes with an automatic .bak copy
 - **Light & Dark Theme** — Clean, responsive UI that defaults to your OS color scheme and remembers your choice
 - **Accessible & Polished** — Keyboard-navigable, respects `prefers-reduced-motion`, layout-matched loading skeletons, and recoverable error states
 
@@ -47,7 +51,7 @@ The engine uses a **weighted scoring system**:
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) v18 or higher (includes npm)
+- [Node.js](https://nodejs.org/) v20 or higher (includes npm)
 
 ### Installation
 
@@ -224,3 +228,17 @@ This application is for **educational purposes only**. It is not financial advic
 ## License
 
 ISC
+
+
+---
+
+## Development
+
+```bash
+npm test                 # server tests (node:test)
+npm run lint             # ESLint on server code
+cd client && npm test    # client unit tests
+```n
+CI (GitHub Actions) runs lint, both test suites and the client build on every push.
+
+Optional env vars: `PORT`, `CORS_ORIGINS` (comma-separated extra origins), `JOURNAL_FILE` (journal path).

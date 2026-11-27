@@ -3,45 +3,24 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 const ThemeContext = createContext();
 
 export function ThemeProvider({ children }) {
-  const prefersLight = () =>
-    typeof window !== 'undefined' &&
-    window.matchMedia &&
-    window.matchMedia('(prefers-color-scheme: light)').matches;
-
   const [theme, setTheme] = useState(() => {
-    // Respect an explicit saved preference first; otherwise follow the OS.
+    // The terminal look is dark-first: use the saved choice, otherwise dark.
     const saved = localStorage.getItem('theme');
-    if (saved === 'dark' || saved === 'light') return saved;
-    return prefersLight() ? 'light' : 'dark';
+    return saved === 'dark' || saved === 'light' ? saved : 'dark';
   });
 
-  // Apply the theme to the document (but don't persist it — persisting only
-  // happens on an explicit toggle, so we can keep following the OS until then).
+  // Apply the theme to the document and keep the browser UI color in sync.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) {
-      meta.content = theme === 'dark' ? '#0f1119' : '#ffffff';
-    }
+    const color = theme === 'dark' ? '#0b0e14' : '#ffffff';
+    document.querySelectorAll('meta[name="theme-color"]').forEach(meta => {
+      meta.content = color;
+    });
   }, [theme]);
-
-  // While the user hasn't explicitly chosen a theme, follow live OS changes.
-  useEffect(() => {
-    if (!window.matchMedia) return;
-    const mql = window.matchMedia('(prefers-color-scheme: light)');
-    const handleChange = (e) => {
-      if (!localStorage.getItem('theme')) {
-        setTheme(e.matches ? 'light' : 'dark');
-      }
-    };
-    mql.addEventListener('change', handleChange);
-    return () => mql.removeEventListener('change', handleChange);
-  }, []);
 
   const toggleTheme = () => {
     setTheme(prev => {
       const next = prev === 'dark' ? 'light' : 'dark';
-      // An explicit choice — persist it so we stop following the OS.
       localStorage.setItem('theme', next);
       return next;
     });

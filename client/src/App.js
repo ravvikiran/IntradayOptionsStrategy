@@ -5,6 +5,7 @@ import { BarChart3, BookOpen, ClipboardList, Home, Menu, Moon, Sun, TrendingUp, 
 import ErrorBoundary from './components/ErrorBoundary';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
+import { SettingsProvider } from './context/SettingsContext';
 
 // Lazy-loaded pages for code splitting
 const Dashboard = lazy(() => import('./pages/Dashboard'));
@@ -171,7 +172,7 @@ function AppLayout() {
         </main>
 
         <footer className="app-footer">
-          <p>Options Signal Engine &mdash; Educational tool for Indian markets. Not financial advice.</p>
+          <p>Options Signal Engine &mdash; Educational tool for Indian markets. Not investment advice. Data from an unofficial NSE source; may be delayed or incomplete.</p>
         </footer>
       </div>
     </Router>
@@ -183,7 +184,9 @@ function App() {
     <ErrorBoundary>
       <ThemeProvider>
         <ToastProvider>
-          <AppLayout />
+          <SettingsProvider>
+            <AppLayout />
+          </SettingsProvider>
         </ToastProvider>
       </ThemeProvider>
     </ErrorBoundary>
