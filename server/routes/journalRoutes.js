@@ -1,35 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const fs = require('fs');
-const path = require('path');
+const { readJournal: getJournal, writeJournal: saveJournal } = require('../services/journalStore');
 const nseService = require('../services/nseService');
-
-const JOURNAL_FILE = path.join(__dirname, '../data/trade-journal.json');
 
 // Simple lock to prevent concurrent file writes
 let writeLock = Promise.resolve();
-
-function getJournal() {
-  try {
-    if (!fs.existsSync(JOURNAL_FILE)) {
-      const dir = path.dirname(JOURNAL_FILE);
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(JOURNAL_FILE, JSON.stringify([], null, 2));
-    }
-    const raw = fs.readFileSync(JOURNAL_FILE, 'utf8');
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (err) {
-    console.error('Failed to read journal:', err.message);
-    return [];
-  }
-}
-
-function saveJournal(entries) {
-  const dir = path.dirname(JOURNAL_FILE);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(JOURNAL_FILE, JSON.stringify(entries, null, 2));
-}
 
 /**
  * Wraps a handler to serialize write operations via a simple lock.
@@ -51,14 +26,107 @@ function sanitize(str, maxLen = 500) {
   return str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '').slice(0, maxLen);
 }
 
+const CSV_COLUMNS = [
+  'id', 'symbol', 'direction', 'status', 'strikeType', 'strikePrice', 'spotAtEntry',
+  'entryDate', 'stopLoss', 'target', 'riskReward', 'confidence', 'qualityScore',
+  'exitPrice', 'exitDate', 'pnl', 'pnlPercent', 'feedback', 'notes',
+];
+
+/**
+ * Escape a value for CSV. Text cells starting with =, +, - or @ are prefixed
+ * with an apostrophe so spreadsheet apps don't run them as formulas.
+ */
+function csvCell(value) {
+  if (value === null || value === undefined) return '';
+  let s = String(value);
+  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function toCsv(entries) {
+  const rows = entries.map(e => CSV_COLUMNS.map(c => csvCell(e[c])).join(','));
+  return [CSV_COLUMNS.join(','), ...rows].join('\r\n');
+}
+
+// GET export as CSV (opens in Excel / Google Sheets)
+router.get('/export.csv', (req, res) => {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="trade-journal.csv"');
+  res.send(`\uFEFF${toCsv(getJournal())}`);
+});
+
+// GET export as JSON (full-fidelity backup that can be imported again)
+router.get('/export.json', (req, res) => {
+  res.setHeader('Content-Disposition', 'attachment; filename="trade-journal.json"');
+  res.json(getJournal());
+});
+
+// POST import a JSON backup. Existing ids are kept; only new trades are added.
+router.post('/import', withLock((req, res) => {
+  const incoming = Array.isArray(req.body) ? req.body : req.body && req.body.entries;
+  if (!Array.isArray(incoming)) {
+    return res.status(400).json({ error: 'Body must be a JSON array of trades (or { entries: [...] }).' });
+  }
+  if (incoming.length > 5000) {
+    return res.status(400).json({ error: 'Too many trades in one import (max 5000).' });
+  }
+
+  const entries = getJournal();
+  const knownIds = new Set(entries.map(e => e.id));
+  let added = 0;
+  let skipped = 0;
+
+  for (const raw of incoming) {
+    const id = raw && typeof raw.id === 'string' ? sanitize(raw.id, 40) : '';
+    const symbol = raw && typeof raw.symbol === 'string' ? sanitize(raw.symbol, 20).toUpperCase() : '';
+    if (!id || !symbol || knownIds.has(id)) {
+      skipped += 1;
+      continue;
+    }
+    const num = v => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : null);
+    entries.push({
+      id,
+      symbol,
+      name: sanitize(raw.name || symbol, 50),
+      sector: sanitize(raw.sector || 'Index', 50),
+      exchange: sanitize(raw.exchange || 'NSE', 10),
+      market: sanitize(raw.market || 'india', 20),
+      scanType: sanitize(raw.scanType || 'signal_engine', 30),
+      entryPrice: num(raw.entryPrice) || 0,
+      entryDate: sanitize(raw.entryDate || '', 40) || new Date().toISOString(),
+      stopLoss: num(raw.stopLoss) || 0,
+      target: num(raw.target) || 0,
+      riskReward: sanitize(raw.riskReward || '', 20),
+      qualityScore: num(raw.qualityScore) || 0,
+      confidence: sanitize(raw.confidence || '', 10),
+      signals: Array.isArray(raw.signals) ? raw.signals.map(s => sanitize(String(s), 100)).slice(0, 20) : [],
+      status: sanitize(raw.status || 'open', 20),
+      direction: sanitize(raw.direction || '', 10),
+      strikePrice: num(raw.strikePrice),
+      strikeType: sanitize(raw.strikeType || '', 5),
+      spotAtEntry: num(raw.spotAtEntry) || 0,
+      exitPrice: num(raw.exitPrice),
+      exitDate: raw.exitDate ? sanitize(String(raw.exitDate), 40) : null,
+      pnl: num(raw.pnl),
+      pnlPercent: num(raw.pnlPercent),
+      notes: sanitize(raw.notes || '', 500),
+      feedback: raw.feedback ? sanitize(String(raw.feedback), 30) : null,
+      feedbackNote: raw.feedbackNote ? sanitize(String(raw.feedbackNote), 300) : null,
+      createdAt: sanitize(raw.createdAt || '', 40) || new Date().toISOString(),
+    });
+    knownIds.add(id);
+    added += 1;
+  }
+
+  // Keep newest first, matching how new trades are saved.
+  entries.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  saveJournal(entries);
+  res.json({ added, skipped, total: entries.length });
+}));
+
 // GET all trades
 router.get('/', (req, res) => {
-  try {
-    const entries = getJournal();
-    res.json(entries);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+  res.json(getJournal());
 });
 
 // GET open trades only
